@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Amigo Invisible</title>
+<meta name="description" content="Aplicación para organizar el juego del amigo invisible (secret santa). Se crea un grupo con código de invitación, se agregan participantes, se sortea quién regala a quién y cada persona ve solo su resultado. Estilo navideño, pensada para celular.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#14532d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Amigo Invisible">
+<style>
+:root{--g:#14532d;--g2:#166534;--r:#b91c1c;--cream:#fff8ec;--ink:#1f2937;--mut:#6b7280;--card:#fff;--line:#eadfc8;--gold:#d97706}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--cream);color:var(--ink);min-height:100vh;padding-bottom:env(safe-area-inset-bottom)}
+header{background:linear-gradient(135deg,var(--g),var(--g2));color:#fff;padding:calc(env(safe-area-inset-top) + 18px) 18px 22px;text-align:center}
+header h1{margin:0;font-size:24px}
+header p{margin:4px 0 0;opacity:.85;font-size:14px}
+main{max-width:520px;margin:0 auto;padding:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:18px}
+label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
+input{width:100%;padding:12px;border:1px solid #d6cbb2;border-radius:10px;font-size:16px;background:#fff}
+button{font:inherit;border:0;border-radius:10px;padding:12px 16px;cursor:pointer;font-weight:600}
+.btn{background:var(--r);color:#fff;width:100%;margin-top:12px}
+.btn.green{background:var(--g2)}
+.btn.ghost{background:#f3ead6;color:var(--ink)}
+.btn.sm{width:auto;margin:0;padding:8px 12px;font-size:14px}
+.row{display:flex;gap:8px;align-items:center}
+.row>input{flex:1}
+.member{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line);gap:8px}
+.member:last-child{border:0}
+.tag{font-size:12px;background:#f3ead6;border-radius:99px;padding:2px 8px;color:var(--mut);margin-left:6px}
+.code{font-size:32px;letter-spacing:6px;font-weight:800;color:var(--r);text-align:center;margin:6px 0}
+.reveal{background:linear-gradient(135deg,var(--r),#7f1d1d);color:#fff;border-radius:16px;padding:24px;text-align:center;cursor:pointer;user-select:none}
+.reveal .big{font-size:28px;font-weight:800;margin-top:6px}
+.mut{color:var(--mut);font-size:14px}
+.back{background:none;color:#fff;padding:0;margin-bottom:8px;opacity:.85}
+.install{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);background:#111827;color:#fff;border-radius:16px;padding:14px;z-index:9;box-shadow:0 8px 30px #0006;font-size:14px}
+.install b{display:block;margin-bottom:4px;font-size:15px}
+.install .row{margin-top:10px;justify-content:flex-end}
+.toast{position:fixed;top:12px;left:50%;transform:translateX(-50%);background:#111827;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;z-index:20}
+.hide{display:none}
+</style>
+</head>
+<body>
+<header>
+  <button class="back hide" id="back">‹ Mis grupos</button>
+  <h1>🎁 Amigo Invisible</h1>
+  <p id="sub">Organizá tu sorteo en segundos</p>
+</header>
+<main id="app"></main>
+<div id="install" class="install hide"></div>
+<div id="toast" class="toast hide"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const app = $('#app');
+let db = null, curUnsubs = [], state = {group:null, members:[], code:null};
+
+/* ---------- utilidades ---------- */
+const store = {
+  get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d }catch(e){ return d } },
+  set(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)) }catch(e){} }
+};
+const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), b => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b % 32]).join('');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(t){ const e = $('#toast'); e.textContent = t; e.classList.remove('hide'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add('hide'), 2200) }
+const myGroups = () => store.get('ai_groups', {});            // code -> {name, me}
+const saveGroup = (code, name, me) => { const g = myGroups(); g[code] = {name, me}; store.set('ai_groups', g) };
+const unsubAll = () => { curUnsubs.forEach(u => { try{u()}catch(e){} }); curUnsubs = [] };
+
+/* ---------- sorteo ---------- */
+function doDraw(members){
+  // nadie se regala a sí mismo ni a alguien de su misma pareja/grupo
+  const ok = (a, b) => a.id !== b.id && !(a.pair && a.pair.trim().toLowerCase() === (b.pair || '').trim().toLowerCase());
+  for(let t = 0; t < 2000; t++){
+    const r = [...members];
+    for(let i = r.length - 1; i > 0; i--){ const j = Math.floor(Math.random() * (i + 1)); [r[i], r[j]] = [r[j], r[i]] }
+    if(members.every((m, i) => ok(m, r[i]))) return Object.fromEntries(members.map((m, i) => [m.id, r[i].id]));
+  }
+  return null;
+}
+
+/* ---------- inicio ---------- */
+function renderHome(){
+  unsubAll(); state = {group:null, members:[], code:null};
+  $('#back').classList.add('hide'); $('#sub').textContent = 'Organizá tu sorteo en segundos';
+  const g = myGroups(), codes = Object.keys(g);
+  app.innerHTML = `
+    ${codes.length ? `<div class="card"><h2>Mis grupos</h2>${codes.map(c => `<div class="member"><div><b>${esc(g[c].name)}</b><span class="tag">${c}</span></div><button class="btn sm green" data-open="${c}">Abrir</button></div>`).join('')}</div>` : ''}
+    <div class="card"><h2>🔑 Entrar con código</h2>
+      <label for="jc">Código de vinculación</label>
+      <input id="jc" maxlength="6" placeholder="ABC123" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px;text-align:center;font-size:22px">
+      <button class="btn green" id="join">Entrar al grupo</button></div>
+    <div class="card"><h2>✨ Crear un grupo nuevo</h2>
+      <label for="gn">Nombre del grupo</label><input id="gn" placeholder="Navidad familia 2026">
+      <label for="gb">Monto sugerido (opcional)</label><input id="gb" placeholder="$10.000">
+      <label for="gd">Fecha del encuentro (opcional)</label><input id="gd" placeholder="24 de diciembre">
+      <label for="gm">Tu nombre</label><input id="gm" placeholder="Ej: Davide">
+      <button class="btn" id="create">Crear grupo</button></div>`;
+  app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openGroup(b.dataset.open));
+  $('#join').onclick = () => { const c = $('#jc').value.trim().toUpperCase(); if(c.length < 4) return toast('Escribí el código'); openGroup(c) };
+  $('#create').onclick = createGroup;
+}
+
+async function createGroup(){
+  const name = $('#gn').value.trim(), me = $('#gm').value.trim();
+  if(!name || !me) return toast('Falta el nombre del grupo y el tuyo');
+  if(!db) return toast('Sin conexión a la base de datos');
+  const code = newCode(), meId = rid(10);
+  try{
+    await db.doc('groups/' + code).set({name, budget:$('#gb').value.trim(), date:$('#gd').value.trim(), adminId:meId, drawn:false, created:Date.now()});
+    await db.doc(`groups/${code}/members/${meId}`).set({name:me, wish:'', pair:'', claimed:true, target:null});
+    saveGroup(code, name, meId); openGroup(code);
+  }catch(e){ toast('No se pudo crear: ' + (e.message || e)) }
+}
+
+/* ---------- grupo ---------- */
+function openGroup(code){
+  unsubAll(); state = {group:null, members:[], code, loaded:false};
+  app.innerHTML = '<div class="card mut">Cargando grupo…</div>';
+  if(!db) return app.innerHTML = '<div class="card">No hay conexión con la base de datos. Revisá tu conexión.</div>';
+  const t = setTimeout(() => { if(!state.loaded) app.innerHTML = '<div class="card">No se pudo cargar. <button class="btn ghost" onclick="renderHome()">Volver</button></div>' }, 10000);
+  curUnsubs.push(db.doc('groups/' + code).onSnapshot(s => {
+    if(!s.exists){ clearTimeout(t); state.loaded = true; toast('No existe un grupo con ese código'); return renderHome() }
+    state.group = s.data(); state.loaded = true; clearTimeout(t); renderGroup();
+  }, e => toast('Error: ' + (e.message || e))));
+  curUnsubs.push(db.collection(`groups/${code}/members`).onSnapshot(s => {
+    state.members = s.docs.map(d => ({id:d.id, ...d.data()})).sort((a, b) => a.name.localeCompare(b.name));
+    renderGroup();
+  }));
+}
+
+const meId = () => (myGroups()[state.code] || {}).me;
+
+function renderGroup(){
+  if(!state.group) return;
+  if(app.contains(document.activeElement) && /INPUT|TEXTAREA/.test(document.activeElement.tagName)) return; // no pisar lo que se está escribiendo
+  const g = state.group, ms = state.members, code = state.code, me = ms.find(m => m.id === meId());
+  const isAdmin = me && me.id === g.adminId;
+  $('#back').classList.remove('hide'); $('#back').onclick = renderHome;
+  $('#sub').textContent = g.name;
+  let h = `<div class="card"><div class="mut" style="text-align:center">Código para invitar</div><div class="code">${esc(code)}</div>
+    <div class="row" style="justify-content:center"><button class="btn ghost sm" id="copy">📋 Copiar código</button><button class="btn ghost sm" id="copylink">🔗 Copiar link</button></div>
+    ${g.budget || g.date ? `<p class="mut" style="text-align:center;margin:12px 0 0">${g.budget ? '💰 ' + esc(g.budget) : ''} ${g.date ? ' · 📅 ' + esc(g.date) : ''}</p>` : ''}</div>`;
+
+  if(!me){ // todavía no me uní
+    const free = ms.filter(m => !m.claimed);
+    h += `<div class="card"><h2>¿Quién sos?</h2>
+      ${g.drawn ? '<p class="mut">El sorteo ya se hizo. Si ya participás, elegí tu nombre:</p>' : ''}
+      ${(g.drawn ? ms : free).map(m => `<div class="member"><b>${esc(m.name)}</b><button class="btn sm green" data-me="${m.id}">Soy yo</button></div>`).join('')}
+      ${g.drawn ? '' : `<label for="nn">Soy nuevo en el grupo</label><div class="row"><input id="nn" placeholder="Tu nombre"><button class="btn sm" id="addme">Unirme</button></div>`}</div>`;
+    app.innerHTML = h; bindGroup(); return;
+  }
+
+  if(g.drawn){
+    const t = ms.find(m => m.id === me.target);
+    h += `<div class="card"><h2>🎄 Tu amigo invisible</h2>
+      <div class="reveal" id="rev"><div>Tocá para ver a quién le regalás</div></div>
+      ${t ? `<p class="mut" style="margin-bottom:0" id="twish"></p>` : ''}</div>`;
+  }
+
+  h += `<div class="card"><h2>Mi lista de deseos</h2>
+    <input id="wish" placeholder="Ej: libros, café, medias divertidas…" value="${esc(me.wish)}">
+    <button class="btn ghost" id="savew" style="margin-top:8px">Guardar</button></div>`;
+
+  h += `<div class="card"><h2>Participantes (${ms.length})</h2>
+    ${ms.map(m => `<div class="member"><div><b>${esc(m.name)}</b>${m.id === g.adminId ? '<span class="tag">organizador</span>' : ''}${m.pair ? `<span class="tag">pareja: ${esc(m.pair)}</span>` : ''}${!m.claimed ? '<span class="tag">sin celu</span>' : ''}</div>
+      <div>${isAdmin && !g.drawn && m.id !== g.adminId ? `<button class="btn ghost sm" data-del="${m.id}">✕</button>` : ''}${isAdmin && g.drawn && !m.claimed ? `<button class="btn ghost sm" data-see="${m.id}">Ver</button>` : ''}</div></div>`).join('')}
+  </div>`;
+
+  if(!g.drawn){
+    h += `<div class="card"><h2>Agregar persona</h2><p class="mut" style="margin-top:0">Sumá a alguien que no tiene celular o que se une después con el código.</p>
+      <label for="pn">Nombre</label><input id="pn" placeholder="Nombre">
+      <label for="pp">Pareja / grupo (no se regalan entre sí, opcional)</label><input id="pp" placeholder="Ej: Familia Pérez">
+      <button class="btn green" id="addp">Agregar</button></div>`;
+    h += `<div class="card"><h2>Mi pareja / grupo</h2><div class="row"><input id="mypair" placeholder="Ej: Familia Pérez" value="${esc(me.pair)}"><button class="btn sm ghost" id="savepair">Guardar</button></div></div>`;
+    if(isAdmin) h += `<div class="card"><h2>🎲 Sorteo</h2><p class="mut" style="margin-top:0">${ms.length < 3 ? 'Se necesitan al menos 3 participantes.' : 'Cada persona verá solo a quién le toca.'}</p>
+      <button class="btn" id="draw" ${ms.length < 3 ? 'disabled' : ''}>Sortear ahora</button></div>`;
+    else h += `<div class="card mut">El organizador hará el sorteo cuando estén todos.</div>`;
+  }else if(isAdmin){
+    h += `<div class="card"><button class="btn ghost" id="reset" style="margin-top:0">Anular sorteo y volver a empezar</button></div>`;
+  }
+  app.innerHTML = h; bindGroup();
+  if(g.drawn){
+    const t = ms.find(m => m.id === me.target), rev = $('#rev');
+    if(rev && t){ rev.onclick = () => { rev.innerHTML = `<div>Le regalás a</div><div class="big">🎁 ${esc(t.name)}</div>`; const w = $('#twish'); if(w) w.textContent = t.wish ? 'Le gusta: ' + t.wish : 'Todavía no cargó su lista de deseos.' } }
+  }
+}
+
+function bindGroup(){
+  const code = state.code, g = state.group, ms = state.members;
+  const on = (id, fn) => { const e = document.getElementById(id); if(e) e.onclick = fn };
+  on('copy', async () => { try{ await navigator.clipboard.writeText(code); toast('Código copiado') }catch(e){ toast('Código: ' + code) } });
+  on('copylink', async () => { const u = location.origin + location.pathname + '#' + code; try{ await navigator.clipboard.writeText(u); toast('Link copiado') }catch(e){ toast(u) } });
+  app.querySelectorAll('[data-me]').forEach(b => b.onclick = async () => {
+    saveGroup(code, g.name, b.dataset.me);
+    if(!g.drawn){ try{ await db.doc(`groups/${code}/members/${b.dataset.me}`).update({claimed:true}) }catch(e){} }
+    renderGroup();
+  });
+  on('addme', async () => {
+    const n = $('#nn').value.trim(); if(!n) return toast('Escribí tu nombre');
+    const id = rid(10); saveGroup(code, g.name, id);
+    await db.doc(`groups/${code}/members/${id}`).set({name:n, wish:'', pair:'', claimed:true, target:null});
+    renderGroup();
+  });
+  on('savew', async () => { await db.doc(`groups/${code}/members/${meId()}`).update({wish:$('#wish').value.trim()}); toast('Guardado ✓') });
+  on('savepair', async () => { await db.doc(`groups/${code}/members/${meId()}`).update({pair:$('#mypair').value.trim()}); toast('Guardado ✓') });
+  on('addp', async () => {
+    const n = $('#pn').value.trim(); if(!n) return toast('Escribí un nombre');
+    await db.doc(`groups/${code}/members/${rid(10)}`).set({name:n, wish:'', pair:$('#pp').value.trim(), claimed:false, target:null});
+    document.activeElement.blur(); toast('Agregado ✓'); renderGroup();
+  });
+  app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => db.doc(`groups/${code}/members/${b.dataset.del}`).delete());
+  app.querySelectorAll('[data-see]').forEach(b => b.onclick = () => {
+    const m = ms.find(x => x.id === b.dataset.see), t = ms.find(x => x.id === m.target);
+    toast(`${m.name} le regala a ${t ? t.name : '?'}`);
+  });
+  on('draw', async () => {
+    const res = doDraw(ms);
+    if(!res) return toast('No hay combinación posible con esas parejas/grupos');
+    try{
+      for(const m of ms) await db.doc(`groups/${code}/members/${m.id}`).update({target:res[m.id]});
+      await db.doc('groups/' + code).update({drawn:true});
+      toast('¡Sorteo hecho! 🎉');
+    }catch(e){ toast('Error al sortear: ' + (e.message || e)) }
+  });
+  on('reset', async () => {
+    if(!app.dataset.sure){ app.dataset.sure = 1; toast('Tocá de nuevo para confirmar'); setTimeout(() => delete app.dataset.sure, 4000); return }
+    delete app.dataset.sure;
+    for(const m of ms) await db.doc(`groups/${code}/members/${m.id}`).update({target:null});
+    await db.doc('groups/' + code).update({drawn:false});
+  });
+}
+
+/* ---------- instalar en inicio ---------- */
+let deferred = null;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; showInstall() });
+function showInstall(){
+  if(store.get('ai_install_dismissed', false)) return;
+  if(matchMedia('(display-mode: standalone)').matches || navigator.standalone) return;
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent), box = $('#install');
+  box.innerHTML = `<b>📲 Agregar a la pantalla de inicio</b>
+    ${deferred ? 'Instalá la app para abrirla como cualquier otra.'
+      : ios ? 'Tocá el botón <b style="display:inline">Compartir ⬆️</b> de Safari y elegí <b style="display:inline">“Agregar a inicio”</b>.'
+      : 'Abrí el menú ⋮ del navegador y elegí <b style="display:inline">“Agregar a pantalla de inicio”</b> o “Instalar app”.'}
+    <div class="row"><button class="btn ghost sm" id="inx">Ahora no</button>${deferred ? '<button class="btn sm" id="ini">Instalar</button>' : '<button class="btn sm" id="inx2">Entendido</button>'}</div>`;
+  box.classList.remove('hide');
+  const close = () => { store.set('ai_install_dismissed', true); box.classList.add('hide') };
+  $('#inx').onclick = () => box.classList.add('hide');
+  const i2 = $('#inx2'); if(i2) i2.onclick = close;
+  const i = $('#ini'); if(i) i.onclick = async () => { deferred.prompt(); await deferred.userChoice; close() };
+}
+setTimeout(showInstall, 1200);
+
+/* ---------- arranque ---------- */
+renderHome();
+(function boot(){
+  const cfg = window.FIREBASE_CONFIG;
+  if(!window.firebase || !cfg || !cfg.apiKey || /PEGA/.test(cfg.apiKey)){
+    app.insertAdjacentHTML('afterbegin', '<div class="card"><b>Falta configurar Firebase.</b><br>Seguí los pasos del README y pegá tus datos en <code>firebase-config.js</code>.</div>');
+    return;
+  }
+  try{
+    firebase.initializeApp(cfg);
+    db = firebase.firestore();
+  }catch(e){ toast('Error de conexión'); return }
+  const hash = location.hash.replace('#', '').toUpperCase();
+  if(/^[A-Z0-9]{6}$/.test(hash)) openGroup(hash);
+})();
+if('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>
