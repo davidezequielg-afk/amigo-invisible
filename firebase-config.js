@@ -1,7 +1,8 @@
-// Pegá acá los datos de tu proyecto Firebase (ver README.md, paso 2)
 window.FIREBASE_CONFIG = {
-  apiKey: "PEGA_TU_API_KEY",
-  authDomain: "TU-PROYECTO.firebaseapp.com",
-  projectId: "TU-PROYECTO",
-  appId: "TU_APP_ID"
+  apiKey: "AIzaSyDkMmhYjdUXZM55W-fL7HKSFrSoy2QL-xg",
+  authDomain: "amigo-invisible-d52de.firebaseapp.com",
+  projectId: "amigo-invisible-d52de",
+  storageBucket: "amigo-invisible-d52de.firebasestorage.app",
+  messagingSenderId: "446336643585",
+  appId: "1:446336643585:web:2a76ecf7373b1a3a84c600"
 };
