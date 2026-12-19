@@ -19,7 +19,7 @@ body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;bac
 header{background:linear-gradient(135deg,var(--g),var(--g2));color:#fff;padding:calc(env(safe-area-inset-top) + 18px) 18px 22px;text-align:center}
 header h1{margin:0;font-size:24px}
 header p{margin:4px 0 0;opacity:.85;font-size:14px}
-main{max-width:520px;margin:0 auto;padding:16px}
+main{max-width:520px;margin:0 auto;padding:16px 16px 130px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
 h2{margin:0 0 10px;font-size:18px}
 label{display:block;font-size:13px;color:var(--mut);margin:10px 0 4px}
@@ -118,7 +118,7 @@ async function createGroup(){
   const code = newCode(), meId = rid(10);
   try{
     await db.doc('groups/' + code).set({name, budget:$('#gb').value.trim(), date:$('#gd').value.trim(), adminId:meId, drawn:false, created:Date.now()});
-    await db.doc(`groups/${code}/members/${meId}`).set({name:me, wish:'', pair:'', claimed:true, target:null});
+    await db.doc(`groups/${code}/members/${meId}`).set({name:me, wishes:[], pair:'', claimed:true, target:null});
     saveGroup(code, name, meId); openGroup(code);
   }catch(e){ toast('No se pudo crear: ' + (e.message || e)) }
 }
@@ -139,6 +139,7 @@ function openGroup(code){
   }));
 }
 
+const wl = m => Array.isArray(m.wishes) ? [...m.wishes] : (m.wish ? [m.wish] : []);   // compatible con el campo viejo "wish"
 const meId = () => (myGroups()[state.code] || {}).me;
 
 function renderGroup(){
@@ -169,8 +170,9 @@ function renderGroup(){
   }
 
   h += `<div class="card"><h2>Mi lista de deseos</h2>
-    <input id="wish" placeholder="Ej: libros, café, medias divertidas…" value="${esc(me.wish)}">
-    <button class="btn ghost" id="savew" style="margin-top:8px">Guardar</button></div>`;
+    <p class="mut" style="margin-top:0">Anotá cosas que te gustaría recibir. Tu amigo invisible las va a ver.</p>
+    ${wl(me).map((w, i) => `<div class="member"><span>🎁 ${esc(w)}</span><button class="btn ghost sm" data-delw="${i}" aria-label="Quitar">✕</button></div>`).join('') || '<p class="mut">Todavía no agregaste nada.</p>'}
+    <div class="row" style="margin-top:10px"><input id="wish" placeholder="Ej: un libro, café, medias divertidas…" maxlength="80"><button class="btn sm" id="addw">Agregar</button></div></div>`;
 
   h += `<div class="card"><h2>Participantes (${ms.length})</h2>
     ${ms.map(m => `<div class="member"><div><b>${esc(m.name)}</b>${m.id === g.adminId ? '<span class="tag">organizador</span>' : ''}${m.pair ? `<span class="tag">pareja: ${esc(m.pair)}</span>` : ''}${!m.claimed ? '<span class="tag">sin celu</span>' : ''}</div>
@@ -192,7 +194,7 @@ function renderGroup(){
   app.innerHTML = h; bindGroup();
   if(g.drawn){
     const t = ms.find(m => m.id === me.target), rev = $('#rev');
-    if(rev && t){ rev.onclick = () => { rev.innerHTML = `<div>Le regalás a</div><div class="big">🎁 ${esc(t.name)}</div>`; const w = $('#twish'); if(w) w.textContent = t.wish ? 'Le gusta: ' + t.wish : 'Todavía no cargó su lista de deseos.' } }
+    if(rev && t){ rev.onclick = () => { rev.innerHTML = `<div>Le regalás a</div><div class="big">🎁 ${esc(t.name)}</div>`; const w = $('#twish'); if(w){ const l = wl(t); w.innerHTML = l.length ? '<b>Le gustaría:</b><br>' + l.map(x => '• ' + esc(x)).join('<br>') : 'Todavía no cargó su lista de deseos.' } } }
   }
 }
 
@@ -209,14 +211,26 @@ function bindGroup(){
   on('addme', async () => {
     const n = $('#nn').value.trim(); if(!n) return toast('Escribí tu nombre');
     const id = rid(10); saveGroup(code, g.name, id);
-    await db.doc(`groups/${code}/members/${id}`).set({name:n, wish:'', pair:'', claimed:true, target:null});
+    await db.doc(`groups/${code}/members/${id}`).set({name:n, wishes:[], pair:'', claimed:true, target:null});
     renderGroup();
   });
-  on('savew', async () => { await db.doc(`groups/${code}/members/${meId()}`).update({wish:$('#wish').value.trim()}); toast('Guardado ✓') });
+  const addWish = async () => {
+    const v = $('#wish').value.trim(); if(!v) return;
+    const me = ms.find(m => m.id === meId()); if(!me) return;
+    document.activeElement.blur();
+    await db.doc(`groups/${code}/members/${me.id}`).update({wishes:[...wl(me), v], wish:firebase.firestore.FieldValue.delete()});
+    renderGroup();
+  };
+  on('addw', addWish);
+  const wi = document.getElementById('wish'); if(wi) wi.onkeydown = e => { if(e.key === 'Enter') addWish() };
+  app.querySelectorAll('[data-delw]').forEach(b => b.onclick = async () => {
+    const me = ms.find(m => m.id === meId()), l = wl(me); l.splice(+b.dataset.delw, 1);
+    await db.doc(`groups/${code}/members/${me.id}`).update({wishes:l, wish:firebase.firestore.FieldValue.delete()});
+  });
   on('savepair', async () => { await db.doc(`groups/${code}/members/${meId()}`).update({pair:$('#mypair').value.trim()}); toast('Guardado ✓') });
   on('addp', async () => {
     const n = $('#pn').value.trim(); if(!n) return toast('Escribí un nombre');
-    await db.doc(`groups/${code}/members/${rid(10)}`).set({name:n, wish:'', pair:$('#pp').value.trim(), claimed:false, target:null});
+    await db.doc(`groups/${code}/members/${rid(10)}`).set({name:n, wishes:[], pair:$('#pp').value.trim(), claimed:false, target:null});
     document.activeElement.blur(); toast('Agregado ✓'); renderGroup();
   });
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => db.doc(`groups/${code}/members/${b.dataset.del}`).delete());
