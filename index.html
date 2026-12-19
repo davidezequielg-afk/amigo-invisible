@@ -182,16 +182,14 @@ function renderGroup(){
     <div class="row" style="margin-top:10px"><input id="wish" placeholder="Ej: un libro, café, medias divertidas…" maxlength="80"><button class="btn sm" id="addw">Agregar</button></div></div>`;
 
   h += `<div class="card"><h2>Participantes (${ms.length})</h2>
-    ${ms.map(m => `<div class="member"><div><b>${esc(m.name)}</b>${m.id === g.adminId ? '<span class="tag">organizador</span>' : ''}${m.pair ? `<span class="tag">pareja: ${esc(m.pair)}</span>` : ''}${!m.claimed ? '<span class="tag">sin celu</span>' : ''}</div>
+    ${ms.map(m => `<div class="member"><div><b>${esc(m.name)}</b>${m.id === g.adminId ? '<span class="tag">organizador</span>' : ''}${!m.claimed ? '<span class="tag">sin celu</span>' : ''}</div>
       <div>${isAdmin && !g.drawn && m.id !== g.adminId ? `<button class="btn ghost sm" data-del="${m.id}">✕</button>` : ''}${isAdmin && g.drawn && !m.claimed ? `<button class="btn ghost sm" data-see="${m.id}">Ver</button>` : ''}</div></div>`).join('')}
   </div>`;
 
   if(!g.drawn){
     h += `<div class="card"><h2>Agregar persona</h2><p class="mut" style="margin-top:0">Sumá a alguien que no tiene celular o que se une después con el código.</p>
       <label for="pn">Nombre</label><input id="pn" placeholder="Nombre">
-      <label for="pp">Pareja / grupo (no se regalan entre sí, opcional)</label><input id="pp" placeholder="Ej: Familia Pérez">
       <button class="btn green" id="addp">Agregar</button></div>`;
-    h += `<div class="card"><h2>Mi pareja / grupo</h2><div class="row"><input id="mypair" placeholder="Ej: Familia Pérez" value="${esc(me.pair)}"><button class="btn sm ghost" id="savepair">Guardar</button></div></div>`;
     if(isAdmin) h += `<div class="card"><h2>🎲 Sorteo</h2><p class="mut" style="margin-top:0">${ms.length < 3 ? 'Se necesitan al menos 3 participantes.' : 'Cada persona verá solo a quién le toca.'}</p>
       <button class="btn" id="draw" ${ms.length < 3 ? 'disabled' : ''}>Sortear ahora</button></div>`;
     else h += `<div class="card mut">El organizador hará el sorteo cuando estén todos.</div>`;
@@ -235,10 +233,9 @@ function bindGroup(){
     const me = ms.find(m => m.id === meId()), l = wl(me); l.splice(+b.dataset.delw, 1);
     await db.doc(`groups/${code}/members/${me.id}`).update({wishes:l, wish:firebase.firestore.FieldValue.delete()});
   });
-  on('savepair', async () => { await db.doc(`groups/${code}/members/${meId()}`).update({pair:$('#mypair').value.trim()}); toast('Guardado ✓') });
   on('addp', async () => {
     const n = $('#pn').value.trim(); if(!n) return toast('Escribí un nombre');
-    await db.doc(`groups/${code}/members/${rid(10)}`).set({name:n, wishes:[], pair:$('#pp').value.trim(), claimed:false, target:null});
+    await db.doc(`groups/${code}/members/${rid(10)}`).set({name:n, wishes:[], pair:'', claimed:false, target:null});
     document.activeElement.blur(); toast('Agregado ✓'); renderGroup();
   });
   app.querySelectorAll('[data-del]').forEach(b => b.onclick = () => db.doc(`groups/${code}/members/${b.dataset.del}`).delete());
