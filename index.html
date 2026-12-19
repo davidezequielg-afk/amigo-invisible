@@ -75,6 +75,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 function toast(t){ const e = $('#toast'); e.textContent = t; e.classList.remove('hide'); clearTimeout(toast.t); toast.t = setTimeout(() => e.classList.add('hide'), 2200) }
 const myGroups = () => store.get('ai_groups', {});            // code -> {name, me}
 const saveGroup = (code, name, me) => { const g = myGroups(); g[code] = {name, me}; store.set('ai_groups', g) };
+const forgetGroup = code => { const g = myGroups(); delete g[code]; store.set('ai_groups', g) };
 const unsubAll = () => { curUnsubs.forEach(u => { try{u()}catch(e){} }); curUnsubs = [] };
 
 /* ---------- sorteo ---------- */
@@ -95,7 +96,7 @@ function renderHome(){
   $('#back').classList.add('hide'); $('#sub').textContent = 'Organizá tu sorteo en segundos';
   const g = myGroups(), codes = Object.keys(g);
   app.innerHTML = `
-    ${codes.length ? `<div class="card"><h2>Mis grupos</h2>${codes.map(c => `<div class="member"><div><b>${esc(g[c].name)}</b><span class="tag">${c}</span></div><button class="btn sm green" data-open="${c}">Abrir</button></div>`).join('')}</div>` : ''}
+    ${codes.length ? `<div class="card"><h2>Mis grupos</h2>${codes.map(c => `<div class="member"><div><b>${esc(g[c].name)}</b><span class="tag">${c}</span></div><div class="row"><button class="btn sm ghost" data-forget="${c}" aria-label="Quitar de mi lista">✕</button><button class="btn sm green" data-open="${c}">Abrir</button></div></div>`).join('')}</div>` : ''}
     <div class="card"><h2>🔑 Entrar con código</h2>
       <label for="jc">Código de vinculación</label>
       <input id="jc" maxlength="6" placeholder="ABC123" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px;text-align:center;font-size:22px">
@@ -107,6 +108,7 @@ function renderHome(){
       <label for="gm">Tu nombre</label><input id="gm" placeholder="Ej: Davide">
       <button class="btn" id="create">Crear grupo</button></div>`;
   app.querySelectorAll('[data-open]').forEach(b => b.onclick = () => openGroup(b.dataset.open));
+  app.querySelectorAll('[data-forget]').forEach(b => b.onclick = () => { forgetGroup(b.dataset.forget); renderHome() });
   $('#join').onclick = () => { const c = $('#jc').value.trim().toUpperCase(); if(c.length < 4) return toast('Escribí el código'); openGroup(c) };
   $('#create').onclick = createGroup;
 }
@@ -130,7 +132,7 @@ function openGroup(code){
   if(!db) return app.innerHTML = '<div class="card">No hay conexión con la base de datos. Revisá tu conexión.</div>';
   const t = setTimeout(() => { if(!state.loaded) app.innerHTML = '<div class="card">No se pudo cargar. <button class="btn ghost" onclick="renderHome()">Volver</button></div>' }, 10000);
   curUnsubs.push(db.doc('groups/' + code).onSnapshot(s => {
-    if(!s.exists){ clearTimeout(t); state.loaded = true; toast('No existe un grupo con ese código'); return renderHome() }
+    if(!s.exists){ clearTimeout(t); state.loaded = true; forgetGroup(code); toast('Ese grupo no existe o fue eliminado'); return renderHome() }
     state.group = s.data(); state.loaded = true; clearTimeout(t); renderGroup();
   }, e => toast('Error: ' + (e.message || e))));
   curUnsubs.push(db.collection(`groups/${code}/members`).onSnapshot(s => {
@@ -191,6 +193,7 @@ function renderGroup(){
   }else if(isAdmin){
     h += `<div class="card"><button class="btn ghost" id="reset" style="margin-top:0">Anular sorteo y volver a empezar</button></div>`;
   }
+  if(isAdmin) h += `<div class="card"><h2>Zona de peligro</h2><p class="mut" style="margin-top:0">Eliminar el grupo borra a todos los participantes y el sorteo para todos. No se puede deshacer.</p><button class="btn" id="delgroup" style="background:#7f1d1d">🗑 Eliminar grupo</button></div>`;
   app.innerHTML = h; bindGroup();
   if(g.drawn){
     const t = ms.find(m => m.id === me.target), rev = $('#rev');
@@ -246,6 +249,16 @@ function bindGroup(){
       await db.doc('groups/' + code).update({drawn:true});
       toast('¡Sorteo hecho! 🎉');
     }catch(e){ toast('Error al sortear: ' + (e.message || e)) }
+  });
+  on('delgroup', async () => {
+    const b = $('#delgroup');
+    if(!b.dataset.sure){ b.dataset.sure = 1; b.textContent = '¿Seguro? Tocá de nuevo para eliminar'; setTimeout(() => { if(b.isConnected){ delete b.dataset.sure; b.textContent = '🗑 Eliminar grupo' } }, 4000); return }
+    b.disabled = true;
+    try{
+      for(const m of ms) await db.doc(`groups/${code}/members/${m.id}`).delete();
+      await db.doc('groups/' + code).delete();
+      forgetGroup(code); toast('Grupo eliminado'); renderHome();
+    }catch(e){ b.disabled = false; toast('No se pudo eliminar: ' + (e.message || e)) }
   });
   on('reset', async () => {
     if(!app.dataset.sure){ app.dataset.sure = 1; toast('Tocá de nuevo para confirmar'); setTimeout(() => delete app.dataset.sure, 4000); return }
