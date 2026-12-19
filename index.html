@@ -157,6 +157,7 @@ function renderGroup(){
   $('#sub').textContent = g.name;
   let h = `<div class="card"><div class="mut" style="text-align:center">Código para invitar</div><div class="code">${esc(code)}</div>
     <div class="row" style="justify-content:center"><button class="btn ghost sm" id="copy">📋 Copiar código</button><button class="btn ghost sm" id="copylink">🔗 Copiar link</button></div>
+    <div class="row" style="justify-content:center;margin-top:8px"><a class="btn sm" id="wa" style="background:#25d366;color:#fff;text-decoration:none;display:inline-block" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('🎁 Te invito al amigo invisible "' + g.name + '"' + (g.budget ? ' (' + g.budget + ')' : '') + '.\nEntrá acá: ' + location.origin + location.pathname + '#' + code + '\nO usá el código: ' + code)}">💬 Compartir por WhatsApp</a></div>
     ${g.budget || g.date ? `<p class="mut" style="text-align:center;margin:12px 0 0">${g.budget ? '💰 ' + esc(g.budget) : ''} ${g.date ? ' · 📅 ' + esc(g.date) : ''}</p>` : ''}</div>`;
 
   if(!me){ // todavía no me uní
