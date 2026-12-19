@@ -161,10 +161,9 @@ function renderGroup(){
     ${g.budget || g.date ? `<p class="mut" style="text-align:center;margin:12px 0 0">${g.budget ? '💰 ' + esc(g.budget) : ''} ${g.date ? ' · 📅 ' + esc(g.date) : ''}</p>` : ''}</div>`;
 
   if(!me){ // todavía no me uní
-    const free = ms.filter(m => !m.claimed);
     h += `<div class="card"><h2>¿Quién sos?</h2>
-      ${g.drawn ? '<p class="mut">El sorteo ya se hizo. Si ya participás, elegí tu nombre:</p>' : ''}
-      ${(g.drawn ? ms : free).map(m => `<div class="member"><b>${esc(m.name)}</b><button class="btn sm green" data-me="${m.id}">Soy yo</button></div>`).join('')}
+      <p class="mut" style="margin-top:0">Si ya estabas en el grupo, elegí tu nombre para volver a entrar:</p>
+      ${ms.map(m => `<div class="member"><b>${esc(m.name)}</b><button class="btn sm green" data-me="${m.id}">Soy yo</button></div>`).join('')}
       ${g.drawn ? '' : `<label for="nn">Soy nuevo en el grupo</label><div class="row"><input id="nn" placeholder="Tu nombre"><button class="btn sm" id="addme">Unirme</button></div>`}</div>`;
     app.innerHTML = h; bindGroup(); return;
   }
